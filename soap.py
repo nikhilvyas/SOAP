@@ -270,8 +270,6 @@ class SOAP(optim.Optimizer):
         """
         Updates the preconditioner matrices and the eigenbases (L, R, Q_L, Q_R in the paper).
         """
-        if state["Q"] is not None:
-            state["exp_avg"] = self.project_back(state["exp_avg"], state, merge_dims=merge_dims, max_precond_dim=max_precond_dim)
         if grad.dim() == 1:
             if precondition_1d and grad.shape[0] <= max_precond_dim:
                 state['GG'][0].lerp_(grad.unsqueeze(1) @ grad.unsqueeze(0), 1-state['shampoo_beta'])
@@ -297,13 +295,17 @@ class SOAP(optim.Optimizer):
                             )
                         state['GG'][idx].lerp_(outer_product, 1-state['shampoo_beta'])
                      
-        if state['Q'] is None:
+        q_was_none = state['Q'] is None
+        update_q = state['step'] > 0 and state['step'] % state['precondition_frequency'] == 0
+        if q_was_none:
             state['Q'] = self.get_orthogonal_matrix(state['GG'])
-        if state['step'] > 0 and state['step'] % state['precondition_frequency'] == 0:
+        if update_q:
+            if not q_was_none:
+                state['exp_avg'] = self.project_back(state['exp_avg'], state, merge_dims=merge_dims, max_precond_dim=max_precond_dim)
             state['Q'] = self.get_orthogonal_matrix_QR(state, max_precond_dim, merge_dims)
             # state['Q'] = self.get_fast_QR(state, max_precond_dim, merge_dims)             
 
-        if state["step"] > 0:
+        if state["step"] > 0 and (q_was_none or update_q):
             state["exp_avg"] = self.project(state["exp_avg"], state, merge_dims=merge_dims, max_precond_dim=max_precond_dim) 
 
     def project_back(self, grad, state, merge_dims=False, max_precond_dim=10000):
